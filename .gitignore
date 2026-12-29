@@ -1,0 +1,5 @@
+out/
+verify-out-*/
+*.log
+.DS_Store
+Thumbs.db

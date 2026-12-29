@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Boreal Sheet — Alpine Granite Curling</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Alpine Curling Club Scoreboard Header -->
+    <header id="scoreboard-header" class="club-header">
+      <div class="brand-panel">
+        <div class="brand-title-row">
+          <svg class="brand-emblem" viewBox="0 0 32 32" aria-hidden="true">
+            <circle cx="16" cy="16" r="14" fill="#1e5fa8" stroke="#c89352" stroke-width="2"/>
+            <circle cx="16" cy="16" r="9.5" fill="#edf5fc"/>
+            <circle cx="16" cy="16" r="5" fill="#d93242"/>
+            <circle cx="16" cy="16" r="2" fill="#ffffff"/>
+          </svg>
+          <div>
+            <h1 class="brand-name">BOREAL SHEET</h1>
+            <div class="brand-sub">ALPINE GRANITE CURLING</div>
+          </div>
+        </div>
+        <div class="match-meta-row">
+          <span id="end-badge" class="meta-pill meta-end">END 1 / 6</span>
+          <span id="stone-badge" class="meta-pill meta-stone">STONE 1 / 16</span>
+          <span id="fgz-badge" class="meta-pill meta-fgz" title="First 5 stones: opponent guards in Free Guard Zone cannot be removed">FGZ ACTIVE</span>
+        </div>
+      </div>
+
+      <!-- Authentic Horizontal Club Scoreboard -->
+      <section class="club-scoreboard" aria-label="Curling scoreboard">
+        <div class="sb-grid" id="scoreboard-grid">
+          <div class="sb-header-row" id="sb-header-row">
+            <div class="sb-col-team">CLUB RINK</div>
+            <div class="sb-col-hammer">HAMMER</div>
+            <div class="sb-ends-wrap" id="sb-end-headers"></div>
+            <div class="sb-col-total">TOTAL</div>
+            <div class="sb-col-rack">STONES LEFT</div>
+          </div>
+
+          <div class="sb-team-row sb-team-red" id="sb-row-red">
+            <div class="sb-col-team">
+              <span class="team-stone-dot dot-red"></span>
+              <span class="team-label">CRIMSON PINE</span>
+              <span class="turn-dot" id="turn-dot-red"></span>
+            </div>
+            <div class="sb-col-hammer" id="hammer-cell-red"></div>
+            <div class="sb-ends-wrap" id="sb-scores-red"></div>
+            <div class="sb-col-total" id="sb-total-red">0</div>
+            <div class="sb-col-rack" id="rack-red"></div>
+          </div>
+
+          <div class="sb-team-row sb-team-gold" id="sb-row-gold">
+            <div class="sb-col-team">
+              <span class="team-stone-dot dot-gold"></span>
+              <span class="team-label" id="gold-team-label">BOREAL GOLD (AI)</span>
+              <span class="turn-dot" id="turn-dot-gold"></span>
+            </div>
+            <div class="sb-col-hammer" id="hammer-cell-gold"></div>
+            <div class="sb-ends-wrap" id="sb-scores-gold"></div>
+            <div class="sb-col-total" id="sb-total-gold">0</div>
+            <div class="sb-col-rack" id="rack-gold"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Utility Controls -->
+      <div class="utility-panel">
+        <div class="utility-row">
+          <button id="btn-mode" class="util-btn" type="button" title="Switch between 1P vs AI and 2P Local">1P vs AI</button>
+          <button id="btn-ends" class="util-btn" type="button" title="Cycle match length (4, 6, or 8 ends)">6 ENDS</button>
+          <button id="btn-measure" class="util-btn" type="button" title="Toggle caliper distances to Button">MEASURE</button>
+        </div>
+        <div class="utility-row">
+          <button id="btn-new" class="util-btn util-accent" type="button">NEW MATCH</button>
+          <button id="btn-mute" class="util-btn" type="button" title="Toggle Sound (M)">SFX ON</button>
+          <button id="btn-help" class="util-btn" type="button" title="Rules & Controls">?</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Full-Sheet Top-Down Ice Stage -->
+    <main class="sheet-stage" id="sheet-stage">
+      <canvas id="sheet-canvas" width="1280" height="528" aria-label="Boreal Sheet top-down curling ice"></canvas>
+
+      <!-- Live Shot & Rule Callout Banner -->
+      <div id="callout-banner" class="callout-banner hidden" role="status" aria-live="polite"></div>
+
+      <!-- End Summary / Match Result Overlay -->
+      <div id="summary-modal" class="summary-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="summary-title">
+        <div class="summary-card">
+          <div class="summary-header">
+            <span id="summary-kicker" class="summary-kicker">END 3 COMPLETE</span>
+            <h2 id="summary-title" class="summary-title">CRIMSON PINE SCORES 2</h2>
+            <div id="summary-hammer" class="summary-hammer-pill"></div>
+          </div>
+          <div class="summary-body">
+            <div class="summary-ranking">
+              <div class="ranking-heading">HOUSE CALIPER MEASUREMENT (DISTANCE TO BUTTON)</div>
+              <div id="summary-stone-list" class="ranking-list"></div>
+            </div>
+            <div class="summary-tally">
+              <div class="tally-box tally-red">
+                <span class="tally-team">CRIMSON PINE</span>
+                <span id="summary-red-end" class="tally-delta">+2</span>
+                <span id="summary-red-total" class="tally-total">4</span>
+              </div>
+              <div class="tally-box tally-gold">
+                <span class="tally-team">BOREAL GOLD</span>
+                <span id="summary-gold-end" class="tally-delta">+0</span>
+                <span id="summary-gold-total" class="tally-total">2</span>
+              </div>
+            </div>
+          </div>
+          <div class="summary-actions">
+            <button id="btn-next-end" class="primary-action-btn" type="button">BEGIN NEXT END</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- How-to-Play Modal -->
+      <div id="help-modal" class="summary-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="help-title">
+        <div class="summary-card help-card">
+          <div class="summary-header">
+            <span class="summary-kicker">ALPINE CLUB HANDBOOK</span>
+            <h2 id="help-title" class="summary-title">HOW TO PLAY BOREAL SHEET</h2>
+          </div>
+          <div class="help-grid">
+            <div class="help-block">
+              <h3>DELIVERY &amp; AIM</h3>
+              <ul>
+                <li><strong>Aim Line:</strong> Move mouse on the sheet or press <code>←</code> / <code>→</code> / <code>A</code> / <code>D</code>.</li>
+                <li><strong>Spin Turn:</strong> Press <code>Q</code> / <code>E</code> or right-click to switch <em>In-Turn (CW)</em> vs <em>Out-Turn (CCW)</em>.</li>
+                <li><strong>Weight:</strong> Scroll wheel, <code>↑</code> / <code>↓</code> / <code>W</code> / <code>S</code>, or drag the Weight gauge (<em>Guard · Draw · Take-out</em>).</li>
+                <li><strong>Throw:</strong> Press <code>Space</code> / <code>Enter</code> or click <strong>Deliver</strong>.</li>
+              </ul>
+            </div>
+            <div class="help-block">
+              <h3>SWEEPING &amp; RULES</h3>
+              <ul>
+                <li><strong>Sweep Hard:</strong> Hold <code>Space</code> or hold/scrub the mouse on the ice while sliding to polish the pebble — reduces drag and straightens the curl!</li>
+                <li><strong>Hog &amp; Back Lines:</strong> Stones must clear the Far Hog Line (unless hitting another stone) and stay short of the Back Line.</li>
+                <li><strong>Free Guard Zone:</strong> On the first 5 stones of each end, opponent guards between the Far Hog and House cannot be knocked out.</li>
+                <li><strong>Hammer:</strong> Last-stone advantage passes to the non-scoring team (kept on a 0–0 Blank End).</li>
+              </ul>
+            </div>
+          </div>
+          <div class="summary-actions">
+            <button id="btn-close-help" class="primary-action-btn" type="button">BACK TO ICE</button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Delivery & Sweeping Control Deck -->
+    <footer id="control-deck" class="control-deck">
+      <!-- Turn Selector -->
+      <div class="deck-group turn-group">
+        <div class="deck-label">HANDLE TURN <span class="key-hint">Q / E</span></div>
+        <div class="turn-toggle">
+          <button id="btn-out-turn" class="turn-btn" type="button" data-turn="-1">
+            <span class="turn-arrow">↺</span> OUT-TURN
+          </button>
+          <button id="btn-in-turn" class="turn-btn active" type="button" data-turn="1">
+            IN-TURN <span class="turn-arrow">↻</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Tactile Weight Gauge -->
+      <div class="deck-group weight-group">
+        <div class="weight-top-row">
+          <div class="deck-label">SHOT WEIGHT <span class="key-hint">W / S · SCROLL</span></div>
+          <div class="weight-presets">
+            <button class="preset-btn" data-weight="0.34" type="button">GUARD</button>
+            <button class="preset-btn" data-weight="0.59" type="button">DRAW</button>
+            <button class="preset-btn" data-weight="0.86" type="button">TAKE-OUT</button>
+          </div>
+          <div id="weight-readout" class="weight-readout">DRAW · 59%</div>
+        </div>
+        <div id="weight-bar" class="weight-bar" role="slider" aria-label="Shot weight" aria-valuemin="0" aria-valuemax="100" aria-valuenow="59" tabindex="0">
+          <div class="weight-zone wz-short">LIGHT</div>
+          <div class="weight-zone wz-guard">GUARD</div>
+          <div class="weight-zone wz-draw">DRAW</div>
+          <div class="weight-zone wz-takeout">TAKE-OUT</div>
+          <div id="weight-fill" class="weight-fill"></div>
+          <div id="weight-thumb" class="weight-thumb"></div>
+        </div>
+      </div>
+
+      <!-- Sweeper Stamina & Live House Readout -->
+      <div class="deck-group status-group">
+        <div class="sweep-meter-row">
+          <span class="deck-label">SWEEP POWER</span>
+          <span id="sweep-status-text" class="sweep-status-text">READY</span>
+        </div>
+        <div class="sweep-track">
+          <div id="sweep-bar-fill" class="sweep-bar-fill"></div>
+        </div>
+        <div id="house-live-pill" class="house-live-pill">HOUSE OPEN · AIM &amp; DELIVER</div>
+      </div>
+
+      <!-- Primary Deliver / Sweep Action Button -->
+      <div class="deck-group action-group">
+        <button id="btn-primary-action" class="deliver-btn" type="button">
+          <span id="primary-action-label">DELIVER STONE</span>
+          <span id="primary-action-sub" class="deliver-sub">SPACE / CLICK</span>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
