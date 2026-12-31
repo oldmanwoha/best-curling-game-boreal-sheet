@@ -96,6 +96,8 @@ class BorealSheetGame {
       sweepPreview: null,
       sweep: createSweepState(),
       showMeasure: false,
+      showHouseCam: false,
+      lastImpact: null,
       muted: this.audio ? this.audio.muted : false,
       callout: null,
       lastEndResult: null,
@@ -210,6 +212,7 @@ class BorealSheetGame {
   _launchStone(aimAngle, weight, turn) {
     const s = this.state;
     this.snapshotBeforeShot = cloneStones(s.stones);
+    s.lastImpact = null;
     const stoneNum = s.stonesThrownInEnd + 1;
     const stone = createDeliveredStone(s.currentTeam, aimAngle, weight, turn, stoneNum);
 

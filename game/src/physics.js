@@ -283,7 +283,20 @@ export function simulateShotPreview(existingStones, team, aimAngle, weight, turn
   for (let i = 0; i < maxSteps; i++) {
     const ev = stepPhysics(simStones, PHYSICS.fixedDt, sweepCtx);
     if (firstImpact === null && ev.collisions.length > 0) {
-      firstImpact = { ...ev.collisions[0] };
+      // Prefer the collision involving the delivered stone; capture post-impulse
+      // velocities so the renderer can draw clean separation arrows (no V-kinks).
+      const c =
+        ev.collisions.find((k) => k.stoneA === delivered.id || k.stoneB === delivered.id) ??
+        ev.collisions[0];
+      const sa = simStones.find((s) => s.id === c.stoneA);
+      const sb = simStones.find((s) => s.id === c.stoneB);
+      firstImpact = {
+        ...c,
+        aVx: sa ? sa.vx : 0,
+        aVy: sa ? sa.vy : 0,
+        bVx: sb ? sb.vx : 0,
+        bVy: sb ? sb.vy : 0,
+      };
     }
     if (i % 3 === 0 || !delivered.active) {
       path.push({ x: delivered.x, y: delivered.y });

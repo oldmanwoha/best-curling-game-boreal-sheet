@@ -1,11 +1,20 @@
-// Top-down Alpine rink renderer: procedural pebbled-ice sheet, painted under-ice rings,
-// visible polished brush trails with animated dual brooms, speckled granite stones with
-// rotating handles, curved trajectory preview, and Button caliper measurement lines.
+// Top-down Alpine rink renderer: procedural pebbled-ice sheet with cedar boards & brass
+// corner plates, layered Scottish-granite stones, top-down twin sweepers with oscillating
+// brooms, dual physics-simulated trajectory curves (unswept curl vs hard-sweep line) with
+// clean impact separation arrows, Skip tactic board, granite impact flash with flying-stone
+// motion ghosts, and the HOUSE CAM picture-in-picture close-up of the scoring house.
 
 import { CANVAS_HEIGHT, CANVAS_WIDTH, SHEET, TEAMS } from './constants.js';
+import {
+  drawGraniteStone,
+  drawHouseCam,
+  drawIceSpray,
+  drawImpactSeparation,
+  drawSweeperDuo,
+} from './effects.js';
 import { evaluateHouse } from './rules.js';
 
-/** Deterministic pseudo-random generator for reproducible ice pebble grain and granite speckles. */
+/** Deterministic pseudo-random generator for reproducible ice pebble grain. */
 function mulberry32(seed) {
   let a = seed >>> 0;
   return () => {
@@ -15,6 +24,55 @@ function mulberry32(seed) {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/** Truncate a preview path right before it reaches an impact point (kills post-hit kinks).
+ *  The cut window must exceed the path sample spacing (samples land every 3 physics
+ *  steps), and the impact point itself is appended so the curve ends at the contact. */
+function pathUpToImpact(path, impact) {
+  if (!impact) return path;
+  const cut = SHEET.stoneRadius * 1.45;
+  for (let i = 1; i < path.length; i++) {
+    const dx = path[i].x - impact.x;
+    const dy = path[i].y - impact.y;
+    if (dx * dx + dy * dy <= cut * cut) {
+      const out = path.slice(0, i);
+      out.push({ x: impact.x, y: impact.y });
+      return out;
+    }
+  }
+  const out = path.slice();
+  out.push({ x: impact.x, y: impact.y });
+  return out;
+}
+
+function pathArcLength(path) {
+  let L = 0;
+  for (let i = 1; i < path.length; i++) {
+    L += Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+  }
+  return L;
+}
+
+/** Cut a path at an absolute arc length (interpolated end point), keeping both preview
+ *  curves comparable at the same simulated moment when only one of them collides. */
+function truncateAtArcLength(path, arcLen) {
+  let L = 0;
+  const out = [path[0]];
+  for (let i = 1; i < path.length; i++) {
+    const seg = Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+    if (L + seg >= arcLen) {
+      const t = seg > 0 ? (arcLen - L) / seg : 0;
+      out.push({
+        x: path[i - 1].x + (path[i].x - path[i - 1].x) * t,
+        y: path[i - 1].y + (path[i].y - path[i - 1].y) * t,
+      });
+      return out;
+    }
+    L += seg;
+    out.push(path[i]);
+  }
+  return path;
 }
 
 export class SheetRenderer {
@@ -35,7 +93,7 @@ export class SheetRenderer {
     }
   }
 
-  /** Pre-render the walnut-copper rink surround, pebbled ice texture, and under-ice markings once. */
+  /** Pre-render the cedar-copper rink surround, pebbled ice texture, and under-ice markings once. */
   _buildStaticRinkCanvas() {
     const off = document.createElement('canvas');
     off.width = CANVAS_WIDTH;
@@ -46,38 +104,65 @@ export class SheetRenderer {
     ctx.fillStyle = '#0d192a';
     ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
-    // 2. Warm walnut sideboard frame with beveled wood sheen
+    // 2. Warm cedar sideboard frame with beveled wood sheen
     const { frameLeft, frameTop, frameRight, frameBottom, iceLeft, iceTop, iceRight, iceBottom } = SHEET;
     const frameGrad = ctx.createLinearGradient(0, frameTop, 0, frameBottom);
-    frameGrad.addColorStop(0, '#6b4226');
-    frameGrad.addColorStop(0.5, '#4b2d19');
-    frameGrad.addColorStop(1, '#5e3920');
+    frameGrad.addColorStop(0, '#7a4c2c');
+    frameGrad.addColorStop(0.5, '#55331c');
+    frameGrad.addColorStop(1, '#6b4226');
     ctx.fillStyle = frameGrad;
     this._roundRect(ctx, frameLeft, frameTop, frameRight - frameLeft, frameBottom - frameTop, 14);
     ctx.fill();
 
-    // Brushed copper outer & inner trim rails
+    // Fine cedar grain lines along the boards
+    ctx.save();
+    this._roundRect(ctx, frameLeft, frameTop, frameRight - frameLeft, frameBottom - frameTop, 14);
+    ctx.clip();
+    const grainRand = mulberry32(8675309);
+    ctx.strokeStyle = 'rgba(30, 16, 6, 0.28)';
+    for (let i = 0; i < 90; i++) {
+      const gy = frameTop + grainRand() * (frameBottom - frameTop);
+      const gx = frameLeft + grainRand() * (frameRight - frameLeft - 120);
+      const len = 40 + grainRand() * 150;
+      ctx.lineWidth = 0.7 + grainRand() * 0.9;
+      ctx.beginPath();
+      ctx.moveTo(gx, gy);
+      ctx.bezierCurveTo(gx + len * 0.3, gy + grainRand() * 3 - 1.5, gx + len * 0.7, gy + grainRand() * 3 - 1.5, gx + len, gy);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Brushed brass outer trim rail
     ctx.strokeStyle = '#c89352';
     ctx.lineWidth = 2.2;
     this._roundRect(ctx, frameLeft + 1, frameTop + 1, frameRight - frameLeft - 2, frameBottom - frameTop - 2, 13);
     ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 226, 170, 0.4)';
+    ctx.lineWidth = 0.9;
+    this._roundRect(ctx, frameLeft + 3, frameTop + 3, frameRight - frameLeft - 6, frameBottom - frameTop - 6, 12);
+    ctx.stroke();
 
-    // Decorative corner brass corner plates
+    // Decorative brass corner plates with rivets
     const corners = [
       [frameLeft + 4, frameTop + 4],
       [frameRight - 22, frameTop + 4],
       [frameLeft + 4, frameBottom - 22],
       [frameRight - 22, frameBottom - 22],
     ];
-    ctx.fillStyle = '#b98344';
     for (const [cx, cy] of corners) {
+      const brass = ctx.createLinearGradient(cx, cy, cx + 18, cy + 18);
+      brass.addColorStop(0, '#e0ac63');
+      brass.addColorStop(0.5, '#b98344');
+      brass.addColorStop(1, '#8a5f2e');
+      ctx.fillStyle = brass;
       this._roundRect(ctx, cx, cy, 18, 18, 4);
       ctx.fill();
       ctx.fillStyle = '#472a16';
-      ctx.beginPath();
-      ctx.arc(cx + 9, cy + 9, 2.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#b98344';
+      for (const [rx, ry] of [[4, 4], [14, 4], [4, 14], [14, 14]]) {
+        ctx.beginPath();
+        ctx.arc(cx + rx, cy + ry, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     // 3. Recessed ice sheet surface
@@ -123,7 +208,18 @@ export class SheetRenderer {
       ctx.fillRect(px, py, r, r);
     }
 
-    // Soft ambient overhead rink lighting glaze
+    // Pebble specular glints: sparse bright dots that catch the overhead club lighting
+    const glintRand = mulberry32(424242);
+    for (let i = 0; i < 260; i++) {
+      const px = iceLeft + glintRand() * (iceRight - iceLeft);
+      const py = iceTop + glintRand() * (iceBottom - iceTop);
+      ctx.fillStyle = `rgba(255, 255, 255, ${(0.25 + glintRand() * 0.4).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(px, py, 0.7 + glintRand() * 0.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Soft ambient overhead rink lighting glaze (warm club lamps over the house end)
     const overhead = ctx.createRadialGradient(
       SHEET.teeX - 180,
       SHEET.centerY,
@@ -132,8 +228,9 @@ export class SheetRenderer {
       SHEET.centerY,
       620,
     );
-    overhead.addColorStop(0, 'rgba(255, 255, 255, 0.14)');
-    overhead.addColorStop(1, 'rgba(15, 38, 66, 0.08)');
+    overhead.addColorStop(0, 'rgba(255, 250, 238, 0.16)');
+    overhead.addColorStop(0.6, 'rgba(255, 255, 255, 0.05)');
+    overhead.addColorStop(1, 'rgba(15, 38, 66, 0.09)');
     ctx.fillStyle = overhead;
     ctx.fillRect(iceLeft, iceTop, iceRight - iceLeft, iceBottom - iceTop);
 
@@ -148,7 +245,7 @@ export class SheetRenderer {
 
     ctx.restore();
 
-    // Inner copper/frost rail border
+    // Inner brass/frost rail border
     ctx.strokeStyle = 'rgba(231, 183, 120, 0.65)';
     ctx.lineWidth = 1.5;
     this._roundRect(ctx, iceLeft, iceTop, iceRight - iceLeft, iceBottom - iceTop, 6);
@@ -359,10 +456,10 @@ export class SheetRenderer {
       ctx.restore();
     }
 
-    // 3. Persistent polished ice brush trails (clearly visible across the sheet!)
+    // 3. Persistent polished ice brush trails
     this._drawBrushTrails(ctx, state.sweep);
 
-    // 4. Aiming trajectory preview & Skip's broom target (during Aim phase)
+    // 4. Dual physics trajectory preview (unswept curl vs hard-sweep) during Aim phase
     if (state.phase === 'aim' && state.preview && !state.isAiThinking) {
       this._drawAimPreview(ctx, state);
     }
@@ -376,10 +473,11 @@ export class SheetRenderer {
       this._drawCaliperLines(ctx, houseEval);
     }
 
-    // 6. Granite Stones (resting + sliding + ready-at-hack preview stone)
+    // 6. Granite Stones (resting + sliding + motion ghosts for fast flying rocks)
     for (const stone of state.stones) {
       if (!stone.active) continue;
-      this._drawStone(ctx, stone, stone.id === shotRockId, false);
+      this._drawMotionGhosts(ctx, stone);
+      drawGraniteStone(ctx, stone, { isShotRock: stone.id === shotRockId });
     }
 
     if (state.phase === 'aim' && !state.isAiThinking) {
@@ -393,26 +491,37 @@ export class SheetRenderer {
         vy: 0,
         pebbleSeed: 0.42,
       };
-      this._drawStone(ctx, readyStone, false, true);
+      drawGraniteStone(ctx, readyStone, { isReady: true });
       this._drawSpinArrowBadge(ctx, readyStone.x, readyStone.y, state.aimTurn);
     }
 
-    // 7. Animated twin curling brooms right ahead of actively swept stone
+    // 7. Top-down twin sweepers with oscillating brooms ahead of the actively swept stone
     if (state.sweep.active && state.deliveredStone && state.deliveredStone.active) {
-      this._drawActiveBrooms(ctx, state.deliveredStone, state.sweep);
+      drawSweeperDuo(ctx, state.deliveredStone, state.sweep);
     }
 
-    // 8. Collision ripples & frost spray sparkles
+    // 8. Granite impact flash, shockwave rings & ice crystal spray
+    this._drawImpactFlash(ctx, state);
     this._drawEffects(ctx, state.sweep);
 
-    // 9. Caliper distance tags drawn cleanly above stones so they never get clipped
+    // 9. Clean post-collision separation arrows (takeout showcase)
+    if (state.lastImpact) {
+      drawImpactSeparation(ctx, state.lastImpact);
+    }
+
+    // 10. Caliper distance tags drawn cleanly above stones so they never get clipped
     if (drawCalipers) {
       this._drawCaliperLabels(ctx, houseEval);
     }
 
-    // 10. Compact in-house floating measurement badge when stones lie in house
+    // 11. Compact in-house floating measurement badge when stones lie in house
     if (houseEval.ranked.length > 0 && state.phase !== 'end_summary') {
       this._drawHouseLeadPillOnIce(ctx, houseEval);
+    }
+
+    // 12. HOUSE CAM picture-in-picture close-up (cover & takeout showcase states)
+    if (state.showHouseCam) {
+      drawHouseCam(ctx, state, houseEval);
     }
 
     ctx.restore();
@@ -437,12 +546,12 @@ export class SheetRenderer {
       for (let i = 1; i < count; i++) {
         const t = i / (count - 1);
         const taper = 0.45 + 0.55 * Math.sin(Math.min(1, t * 1.15) * Math.PI * 0.5);
-        const alpha = (0.14 + 0.28 * t) * ageFade;
+        const alpha = (0.1 + 0.2 * t) * ageFade;
         ctx.beginPath();
         ctx.moveTo(pts[i - 1].x, pts[i - 1].y);
         ctx.lineTo(pts[i].x, pts[i].y);
         ctx.strokeStyle = `rgba(38, 178, 232, ${alpha.toFixed(3)})`;
-        ctx.lineWidth = 34 * taper;
+        ctx.lineWidth = 30 * taper;
         ctx.stroke();
       }
 
@@ -452,8 +561,8 @@ export class SheetRenderer {
       for (let i = 1; i < count; i++) {
         ctx.lineTo(pts[i].x, pts[i].y);
       }
-      ctx.strokeStyle = `rgba(242, 252, 255, ${(0.72 * ageFade).toFixed(3)})`;
-      ctx.lineWidth = 18;
+      ctx.strokeStyle = `rgba(242, 252, 255, ${(0.45 * ageFade).toFixed(3)})`;
+      ctx.lineWidth = 14;
       ctx.stroke();
 
       // 3. Organic sinusoidal broom-scrubbing wave etched inside the polished ribbon
@@ -505,146 +614,109 @@ export class SheetRenderer {
     }
   }
 
-  /** Render two angled curling brooms vigorously sweeping in V-formation ahead of the stone. */
-  _drawActiveBrooms(ctx, stone, sweep) {
+  /** Fading motion ghosts trailing fast-flying granite (take-out showcase dynamism). */
+  _drawMotionGhosts(ctx, stone) {
     const speed = Math.hypot(stone.vx, stone.vy);
-    if (speed < 8) return;
-
-    const ux = stone.vx / speed;
-    const uy = stone.vy / speed;
-    const perpX = -uy;
-    const perpY = ux;
-    const osc = Math.sin(sweep.oscPhase);
+    if (speed < 90) return;
+    const r = SHEET.stoneRadius;
     const team = TEAMS[stone.team] || TEAMS.red;
-
-    const baseAhead = SHEET.stoneRadius + 16;
-    const brushCenterX = stone.x + ux * baseAhead;
-    const brushCenterY = stone.y + uy * baseAhead;
-
     ctx.save();
-    // Bright active ice-polish sheen directly beneath the scrubbing broom heads
-    const glow = ctx.createRadialGradient(
-      brushCenterX,
-      brushCenterY,
-      2,
-      brushCenterX,
-      brushCenterY,
-      34,
-    );
-    glow.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
-    glow.addColorStop(0.5, 'rgba(94, 234, 212, 0.48)');
-    glow.addColorStop(1, 'rgba(56, 189, 248, 0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(brushCenterX, brushCenterY, 34, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Two opposing brooms angled forward-outward (45 deg V-formation)
-    for (const side of [-1, 1]) {
-      const lateralOffset = osc * 8.5 * side + side * 6.5;
-      const aheadOffset = baseAhead + (side === 1 ? 8 : -2);
-      const padX = stone.x + ux * aheadOffset + perpX * lateralOffset;
-      const padY = stone.y + uy * aheadOffset + perpY * lateralOffset;
-
-      const handleEndX = padX + perpX * side * 46 + ux * 28;
-      const handleEndY = padY + perpY * side * 46 + uy * 28;
-
-      // Soft ice shadow
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.24)';
-      ctx.lineWidth = 5.5;
-      ctx.lineCap = 'round';
+    for (let k = 3; k >= 1; k--) {
+      const gx = stone.x - stone.vx * k * 0.032;
+      const gy = stone.y - stone.vy * k * 0.032;
+      const alpha = 0.2 * (4 - k) * Math.min(1, speed / 380);
       ctx.beginPath();
-      ctx.moveTo(padX + 2, padY + 4);
-      ctx.lineTo(handleEndX + 2, handleEndY + 4);
-      ctx.stroke();
-
-      // Broom carbon-cedar shaft
-      ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 4.6;
-      ctx.beginPath();
-      ctx.moveTo(padX, padY);
-      ctx.lineTo(handleEndX, handleEndY);
-      ctx.stroke();
-
-      ctx.strokeStyle = '#e7b778';
-      ctx.lineWidth = 1.7;
-      ctx.beginPath();
-      ctx.moveTo(padX + (handleEndX - padX) * 0.16, padY + (handleEndY - padY) * 0.16);
-      ctx.lineTo(padX + (handleEndX - padX) * 0.78, padY + (handleEndY - padY) * 0.78);
-      ctx.stroke();
-
-      // Grip cap at sweeper end
-      ctx.fillStyle = team.broomPad;
-      ctx.beginPath();
-      ctx.arc(handleEndX, handleEndY, 3.8, 0, Math.PI * 2);
+      ctx.arc(gx, gy, r * (1 - k * 0.06), 0, Math.PI * 2);
+      ctx.fillStyle = team.capFill;
+      ctx.globalAlpha = alpha;
       ctx.fill();
-
-      // Ergonomic team-colored broom pad
-      const angle = Math.atan2(uy, ux);
-      ctx.save();
-      ctx.translate(padX, padY);
-      ctx.rotate(angle);
-      ctx.fillStyle = team.broomPad;
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 1.6;
-      this._roundRect(ctx, -5.5, -13, 11, 26, 4);
-      ctx.fill();
-      ctx.stroke();
-
-      // Bristle specular stripe
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
-      ctx.fillRect(-2.2, -9, 3.2, 18);
-      ctx.restore();
     }
-
     ctx.restore();
   }
 
-  /** Draw curved natural trajectory arc, hard-sweep extension arc, ghost stone, and Skip's broom. */
+  /** Bright granite-impact flash halo at the most recent heavy collision. */
+  _drawImpactFlash(ctx, state) {
+    const imp = state.lastImpact;
+    if (!imp) return;
+    ctx.save();
+    const flash = ctx.createRadialGradient(imp.x, imp.y, 2, imp.x, imp.y, 46);
+    flash.addColorStop(0, 'rgba(255, 251, 235, 0.9)');
+    flash.addColorStop(0.35, 'rgba(253, 224, 71, 0.4)');
+    flash.addColorStop(0.7, 'rgba(251, 146, 60, 0.16)');
+    flash.addColorStop(1, 'rgba(251, 146, 60, 0)');
+    ctx.fillStyle = flash;
+    ctx.beginPath();
+    ctx.arc(imp.x, imp.y, 46, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /**
+   * Dual physics-accurate trajectory preview:
+   *  - dashed team-color curve: unswept natural curl line (real forward simulation)
+   *  - bright ice-blue curve: hard-sweep line (straighter & longer, real simulation)
+   * Both are truncated at first impact; a clean contact ring + post-collision
+   * separation arrows replace any V-shaped kink, plus a Skip tactic board.
+   */
   _drawAimPreview(ctx, state) {
-    const { preview, sweepPreview, currentTeam, aimAngle, aimTurn } = state;
+    const { preview, sweepPreview, currentTeam, aimAngle, aimTurn, aimWeight } = state;
     const team = TEAMS[currentTeam];
 
     ctx.save();
 
-    // 1. Secondary cyan hard-sweep extended trajectory (shows how sweeping straightens & extends!)
+    // 1. Hard-sweep extended line (bright ice-blue, solid) — drawn first, under the dashed line
     if (sweepPreview && sweepPreview.path.length > 2) {
-      ctx.beginPath();
-      ctx.moveTo(sweepPreview.path[0].x, sweepPreview.path[0].y);
-      for (let i = 1; i < sweepPreview.path.length; i++) {
-        ctx.lineTo(sweepPreview.path[i].x, sweepPreview.path[i].y);
+      let swPath = pathUpToImpact(sweepPreview.path, sweepPreview.firstImpact);
+      let sweepMirrorsContact = !!sweepPreview.firstImpact;
+      if (!sweepPreview.firstImpact && preview && preview.firstImpact) {
+        // The swept line itself misses the stone: mirror the unswept contact moment by
+        // cutting it at the same arc length so it stays comparable instead of streaking
+        // past the contact ring into the house.
+        swPath = truncateAtArcLength(swPath, pathArcLength(pathUpToImpact(preview.path, preview.firstImpact)));
+        sweepMirrorsContact = true;
       }
-      ctx.strokeStyle = 'rgba(14, 165, 233, 0.42)';
-      ctx.lineWidth = 2.4;
-      ctx.setLineDash([4, 6]);
+      ctx.beginPath();
+      ctx.moveTo(swPath[0].x, swPath[0].y);
+      for (let i = 1; i < swPath.length; i++) {
+        ctx.lineTo(swPath[i].x, swPath[i].y);
+      }
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.5)';
+      ctx.lineWidth = 8;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(186, 230, 253, 1)';
+      ctx.lineWidth = 3;
       ctx.stroke();
 
-      // Small marker at max-sweep landing point
-      if (sweepPreview.inPlay) {
-        ctx.setLineDash([]);
+      if (sweepPreview.inPlay && !sweepPreview.firstImpact && !sweepMirrorsContact) {
         ctx.beginPath();
         ctx.arc(sweepPreview.finalX, sweepPreview.finalY, 6.5, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(14, 165, 233, 0.72)';
+        ctx.strokeStyle = 'rgba(125, 211, 252, 0.85)';
         ctx.lineWidth = 2;
         ctx.stroke();
       }
+      if (sweepPreview.firstImpact) {
+        this._drawPreviewImpact(ctx, sweepPreview);
+      }
     }
 
-    // 2. Primary natural-curl trajectory curve
+    // 2. Unswept natural curl curve (dashed team color) — primary prediction
     if (preview && preview.path.length > 1) {
+      const natPath = pathUpToImpact(preview.path, preview.firstImpact);
       ctx.beginPath();
-      ctx.moveTo(preview.path[0].x, preview.path[0].y);
-      for (let i = 1; i < preview.path.length; i++) {
-        ctx.lineTo(preview.path[i].x, preview.path[i].y);
+      ctx.moveTo(natPath[0].x, natPath[0].y);
+      for (let i = 1; i < natPath.length; i++) {
+        ctx.lineTo(natPath[i].x, natPath[i].y);
       }
-      ctx.strokeStyle = currentTeam === 'red' ? 'rgba(220, 38, 56, 0.85)' : 'rgba(217, 146, 10, 0.9)';
+      ctx.strokeStyle = currentTeam === 'red' ? 'rgba(220, 38, 56, 0.9)' : 'rgba(217, 146, 10, 0.95)';
       ctx.lineWidth = 3.2;
       ctx.setLineDash([9, 6]);
+      ctx.lineCap = 'round';
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Translucent ghost landing stone
-      if (preview.inPlay) {
+      // Translucent ghost landing stone (only when the shot lies clean to rest in play)
+      if (preview.inPlay && !preview.firstImpact) {
         ctx.beginPath();
         ctx.arc(preview.finalX, preview.finalY, SHEET.stoneRadius, 0, Math.PI * 2);
         ctx.fillStyle =
@@ -657,72 +729,133 @@ export class SheetRenderer {
         ctx.setLineDash([]);
       }
 
-      // First impact reticle if the shot is lined up to strike another stone
+      // First impact: clean contact ring + post-collision separation arrows
       if (preview.firstImpact) {
-        const imp = preview.firstImpact;
-        ctx.beginPath();
-        ctx.arc(imp.x, imp.y, 12, 0, Math.PI * 2);
-        ctx.strokeStyle = '#f97316';
-        ctx.lineWidth = 2.4;
-        ctx.stroke();
+        this._drawPreviewImpact(ctx, preview);
       }
     }
 
-    // 3. Straight initial aim ray & Skip's Broom reticle at the house/aim line
-    const broomDist = Math.min(890, Math.max(220, (SHEET.teeX - SHEET.releaseX) * 0.96));
-    const broomX = Math.min(SHEET.backLineX - 18, SHEET.releaseX + Math.cos(aimAngle) * broomDist);
-    const broomY = Math.max(
-      SHEET.iceTop + 26,
-      Math.min(SHEET.iceBottom - 26, SHEET.centerY + Math.sin(aimAngle) * broomDist),
-    );
+    // 3. Skip tactic board (top ice margin, clear of hog/tee stencils)
+    const tactic = this._skipTactic(state);
+    if (tactic) {
+      this._drawSkipTacticBoard(ctx, tactic, team);
+    }
 
-    ctx.beginPath();
-    ctx.moveTo(SHEET.releaseX, SHEET.centerY);
-    ctx.lineTo(broomX, broomY);
-    ctx.strokeStyle = 'rgba(15, 23, 42, 0.22)';
-    ctx.lineWidth = 1.4;
-    ctx.setLineDash([3, 6]);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    // Skip's Broom Target Icon
-    ctx.save();
-    ctx.translate(broomX, broomY);
-    ctx.beginPath();
-    ctx.arc(0, 0, 11, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(11, 20, 34, 0.72)';
-    ctx.fill();
-    ctx.strokeStyle = '#f8fafc';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    // Crosshair & mini broom head
-    ctx.fillStyle = team.capFill;
-    this._roundRect(ctx, -6, -3, 12, 6, 2);
-    ctx.fill();
-    ctx.strokeStyle = '#e7b778';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(0, -3);
-    ctx.lineTo(8, -18);
-    ctx.stroke();
-
-    // Crisp pill badge for curl direction above Skip's broom (never overlaps ice stencils)
-    const curlText = aimTurn > 0 ? 'IN-TURN ↻' : 'OUT-TURN ↺';
-    ctx.font = '800 10px "Segoe UI", sans-serif';
-    const pillW = ctx.measureText(curlText).width + 14;
-    ctx.fillStyle = 'rgba(11, 20, 34, 0.88)';
-    this._roundRect(ctx, -pillW * 0.5, 15, pillW, 18, 4);
-    ctx.fill();
-    ctx.strokeStyle = '#5eead4';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    ctx.fillStyle = '#e0f7ff';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(curlText, 0, 24.5);
     ctx.restore();
+  }
 
+  /** Clean circular contact marker + two separation direction arrows from impact velocities. */
+  _drawPreviewImpact(ctx, preview) {
+    const imp = preview.firstImpact;
+    ctx.save();
+
+    // Contact ring
+    ctx.beginPath();
+    ctx.arc(imp.x, imp.y, SHEET.stoneRadius * 0.78, 0, Math.PI * 2);
+    ctx.strokeStyle = '#f97316';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(imp.x, imp.y, SHEET.stoneRadius * 0.4, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.85)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    const drawArrow = (dx, dy, len, color, width) => {
+      const mag = Math.hypot(dx, dy);
+      if (mag < 20) return;
+      const nx = dx / mag;
+      const ny = dy / mag;
+      const ex = imp.x + nx * len;
+      const ey = imp.y + ny * len;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(imp.x + nx * (SHEET.stoneRadius * 0.5), imp.y + ny * (SHEET.stoneRadius * 0.5));
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+      const a = Math.atan2(ny, nx);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(ex + Math.cos(a) * 7, ey + Math.sin(a) * 7);
+      ctx.lineTo(ex + Math.cos(a + 2.5) * 5.5, ey + Math.sin(a + 2.5) * 5.5);
+      ctx.lineTo(ex + Math.cos(a - 2.5) * 5.5, ey + Math.sin(a - 2.5) * 5.5);
+      ctx.closePath();
+      ctx.fill();
+    };
+
+    // Struck stone departure direction (orange) & delivered stone follow direction (white)
+    const struckIsB = imp.stoneA !== '__preview__';
+    const struckVx = struckIsB ? imp.bVx : imp.aVx;
+    const struckVy = struckIsB ? imp.bVy : imp.aVy;
+    const followVx = struckIsB ? imp.aVx : imp.bVx;
+    const followVy = struckIsB ? imp.aVy : imp.bVy;
+    drawArrow(struckVx, struckVy, 46, 'rgba(249, 115, 22, 0.95)', 2.4);
+    drawArrow(followVx, followVy, 30, 'rgba(248, 250, 252, 0.75)', 1.9);
+
+    ctx.restore();
+  }
+
+  /** Skip's tactic call derived from the simulated shot outcome & blocking guards. */
+  _skipTactic(state) {
+    const p = state.preview;
+    if (!p) return null;
+    const w = state.aimWeight;
+
+    if (p.firstImpact) {
+      if (w >= 0.72) return 'DOUBLE TAKE-OUT';
+      if (w >= 0.47) return 'HIT-AND-ROLL TAKEOUT';
+      return 'RUNBACK TOUCH';
+    }
+    if (!p.inPlay) {
+      return w < 0.4 ? 'HOGGED — ADD WEIGHT' : 'OUT OF PLAY — CHECK LINE';
+    }
+
+    // Does an enemy guard block the direct corridor to the Button?
+    const blocked = state.stones.some((s) => {
+      if (!s.active || s.team === state.currentTeam) return false;
+      if (s.x < SHEET.farHogX - 10 || s.x > SHEET.teeX) return false;
+      const t = (s.x - SHEET.releaseX) / (SHEET.teeX - SHEET.releaseX);
+      const lineY = SHEET.centerY + t * (SHEET.centerY + Math.tan(state.aimAngle) * (SHEET.teeX - SHEET.releaseX) - SHEET.centerY);
+      return Math.abs(s.y - lineY) < SHEET.stoneRadius * 3.2;
+    });
+
+    if (blocked) return 'COME-AROUND DRAW';
+    if (p.finalX >= SHEET.teeX - SHEET.houseRadius4) return 'BUTTON DRAW';
+    if (p.finalX >= SHEET.farHogX) return 'DRAW TO HOUSE';
+    return 'FRONT GUARD';
+  }
+
+  /** Compact skip-call board rendered on the ice near the ready stone. */
+  _drawSkipTacticBoard(ctx, tactic, team) {
+    ctx.save();
+    ctx.font = '800 10.5px "Cascadia Mono", Consolas, monospace';
+    const label = `SKIP CALL · ${tactic}`;
+    const w = ctx.measureText(label).width + 20;
+    const x = SHEET.releaseX + 54;
+    const y = SHEET.iceBottom - 34;
+
+    ctx.shadowColor = 'rgba(4, 10, 20, 0.4)';
+    ctx.shadowBlur = 8;
+    ctx.shadowOffsetY = 2;
+    ctx.fillStyle = 'rgba(11, 20, 34, 0.9)';
+    this._roundRect(ctx, x, y, w, 22, 5);
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = 'rgba(200, 147, 82, 0.9)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // Skip broom accent at the left edge
+    ctx.fillStyle = team.capFill;
+    this._roundRect(ctx, x + 4, y + 6, 4, 10, 1.5);
+    ctx.fill();
+
+    ctx.fillStyle = '#ffe3b8';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, x + 13, y + 12);
     ctx.restore();
   }
 
@@ -758,99 +891,7 @@ export class SheetRenderer {
     ctx.restore();
   }
 
-  /** Draw a high-contrast speckled granite curling stone with rotating 3D handle. */
-  _drawStone(ctx, stone, isShotRock, isReadyPreview) {
-    const r = SHEET.stoneRadius;
-    const team = TEAMS[stone.team] || TEAMS.red;
-
-    ctx.save();
-    ctx.translate(stone.x, stone.y);
-
-    // Subtle pulsing gold ring around the current Shot Rock (#1 closest to Button)
-    if (isShotRock) {
-      ctx.beginPath();
-      ctx.arc(0, 0, r + 5.5, 0, Math.PI * 2);
-      ctx.strokeStyle = stone.team === 'red' ? '#ef4444' : '#f59e0b';
-      ctx.lineWidth = 2.8;
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.arc(0, 0, r + 8.5, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-    }
-
-    // Grounded contact shadow on ice
-    ctx.beginPath();
-    ctx.arc(2.2, 3.2, r + 0.5, 0, Math.PI * 2);
-    ctx.fillStyle = isReadyPreview ? 'rgba(15, 23, 42, 0.22)' : 'rgba(15, 23, 42, 0.34)';
-    ctx.fill();
-
-    // Outer polished granite body
-    const bodyGrad = ctx.createRadialGradient(-r * 0.3, -r * 0.3, 2, 0, 0, r);
-    bodyGrad.addColorStop(0, '#697586');
-    bodyGrad.addColorStop(0.65, '#3b4452');
-    bodyGrad.addColorStop(1, '#232a35');
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.fillStyle = bodyGrad;
-    ctx.fill();
-
-    // Granite mineral speckles on the rim
-    const speckleAngle = (stone.pebbleSeed || 0.3) * Math.PI * 2;
-    ctx.fillStyle = 'rgba(226, 232, 240, 0.36)';
-    for (let k = 0; k < 8; k++) {
-      const a = speckleAngle + k * 0.785 + stone.angle;
-      const sr = r * 0.82;
-      ctx.fillRect(Math.cos(a) * sr - 0.8, Math.sin(a) * sr - 0.8, 1.8, 1.8);
-    }
-
-    // Metallic brushed striking band
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.86, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(203, 213, 225, 0.55)';
-    ctx.lineWidth = 2.0;
-    ctx.stroke();
-
-    // Vivid team color bevelled cap
-    const capGrad = ctx.createRadialGradient(-r * 0.22, -r * 0.24, 1.5, 0, 0, r * 0.68);
-    capGrad.addColorStop(0, team.capHighlight);
-    capGrad.addColorStop(0.55, team.capFill);
-    capGrad.addColorStop(1, team.capDark);
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.66, 0, Math.PI * 2);
-    ctx.fillStyle = capGrad;
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.38)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    // Rotating gooseneck curling handle (shows exact rotation & spin direction!)
-    ctx.rotate(stone.angle);
-
-    // Handle base collar
-    ctx.beginPath();
-    ctx.arc(0, 0, 4.2, 0, Math.PI * 2);
-    ctx.fillStyle = '#0f172a';
-    ctx.fill();
-
-    // Handle grip bar pointing along stone's local forward axis
-    ctx.fillStyle = team.handleFill;
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 1.25;
-    this._roundRect(ctx, -3.4, -2.5, 12.6, 5.0, 2.3);
-    ctx.fill();
-    ctx.stroke();
-
-    // Small tip accent stripe on handle nose
-    ctx.fillStyle = team.handleAccent;
-    ctx.fillRect(5.2, -1.6, 2.6, 3.2);
-
-    ctx.restore();
-  }
-
-  /** Draw radial laser caliper lines from Button to ranked stones (underneath stones). */
+  /** Draw radial caliper lines from Button to ranked stones (underneath stones). */
   _drawCaliperLines(ctx, houseEval) {
     const cx = SHEET.teeX;
     const cy = SHEET.centerY;
@@ -921,7 +962,7 @@ export class SheetRenderer {
     ctx.restore();
   }
 
-  /** Subtle floating badge in top-right corner of the ice showing live Shot-Rock count. */
+  /** Subtle floating badge in bottom-right corner of the ice showing live Shot-Rock. */
   _drawHouseLeadPillOnIce(ctx, houseEval) {
     const team = TEAMS[houseEval.leader];
     const best = houseEval.ranked[0];
@@ -948,7 +989,7 @@ export class SheetRenderer {
     ctx.restore();
   }
 
-  /** Render granite impact shockwave rings and sparkling broom frost spray. */
+  /** Render granite shockwave rings and crisp ice-crystal spray particles. */
   _drawEffects(ctx, sweep) {
     ctx.save();
     for (const r of sweep.ripples) {
@@ -964,17 +1005,8 @@ export class SheetRenderer {
       ctx.lineWidth = 2.0;
       ctx.stroke();
     }
-
-    for (const p of sweep.particles) {
-      const a = Math.max(0, p.life / p.maxLife);
-      ctx.fillStyle =
-        p.kind === 'spark'
-          ? `rgba(254, 240, 138, ${a.toFixed(3)})`
-          : `rgba(232, 250, 255, ${(a * 0.92).toFixed(3)})`;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-      ctx.fill();
-    }
     ctx.restore();
+
+    drawIceSpray(ctx, sweep);
   }
 }

@@ -89,6 +89,22 @@ function runShotToImpactMoment(state, aimAngle, weight, turn, sweepUntilImpact, 
       spawnCollisionEffect(state.sweep, c);
       if (impactCountdown < 0 && c.speed > 120) {
         impactCountdown = Math.max(1, Math.round(postImpactSeconds / PHYSICS.fixedDt));
+        // Capture post-collision velocities for separation arrows
+        const stoneA = state.stones.find(s => s.id === c.stoneA);
+        const stoneB = state.stones.find(s => s.id === c.stoneB);
+        if (stoneA && stoneB) {
+          const struckIsB = c.stoneA !== stone.id;
+          const struck = struckIsB ? stoneB : stoneA;
+          const follow = struckIsB ? stoneA : stoneB;
+          state.lastImpact = {
+            x: c.x,
+            y: c.y,
+            dirX: struck.vx,
+            dirY: struck.vy,
+            followX: follow.vx,
+            followY: follow.vy,
+          };
+        }
       }
     }
     if (impactCountdown > 0) {
@@ -151,6 +167,7 @@ export function applyShowcaseScene(sceneName, state) {
     runShotToLiveMoment(state, -0.125, 0.585, TURN.inTurn, [0.35, 3.0], 1.85);
     state.callout = { text: 'SWEEPING HARD — CURLING AROUND GUARD TO THE BUTTON', kind: 'sweep' };
     state.showMeasure = false;
+    state.showHouseCam = true;
     return true;
   }
 
@@ -183,9 +200,10 @@ export function applyShowcaseScene(sceneName, state) {
     const directAngle = target
       ? Math.atan2(target.y - 264, target.x - 112) - 0.011
       : -0.025;
-    runShotToImpactMoment(state, directAngle, 0.87, TURN.inTurn, true, 0.09);
-    state.showMeasure = true;
-    state.callout = { text: 'GRANITE TAKE-OUT IMPACT! MEASURING DISTANCE TO BUTTON', kind: 'info' };
+    runShotToImpactMoment(state, directAngle, 0.87, TURN.inTurn, true, 0.16);
+    state.showMeasure = false;
+    state.callout = { text: 'GRANITE TAKE-OUT IMPACT! FLYING STONE & POST-COLLISION SEPARATION', kind: 'info' };
+    state.showHouseCam = true;
     return true;
   }
 
