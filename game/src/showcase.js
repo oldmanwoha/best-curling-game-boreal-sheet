@@ -168,22 +168,23 @@ export function applyShowcaseScene(sceneName, state) {
     state.callout = { text: 'SWEEPING HARD — CURLING AROUND GUARD TO THE BUTTON', kind: 'sweep' };
     state.showMeasure = false;
     state.showHouseCam = true;
+    state.stonesThrownInEnd += 1;
     return true;
   }
 
   if (key === 'aim') {
     playOpeningEnd3Sequence(state);
-    // Stone 9 (Gold): Sits Shot Rock in the 4-foot; now Red aims an unobstructed Out-Turn curling draw around the guard into the 4-foot!
+    // Stone 9 (Gold): Sits Shot Rock in the 4-foot; now Red previews an unobstructed In-Turn shot with and without sweeping.
     runShotToRest(state, -0.072, 0.59, TURN.inTurn);
     state.sweep.trails = [];
     state.currentTeam = 'red';
     state.phase = 'aim';
-    state.aimAngle = 0.148;
-    state.aimWeight = 0.615;
-    state.aimTurn = TURN.outTurn;
+    state.aimAngle = 0.092;
+    state.aimWeight = 0.465;
+    state.aimTurn = TURN.inTurn;
     state.preview = simulateShotPreview(state.stones, 'red', state.aimAngle, state.aimWeight, state.aimTurn, 0);
     state.sweepPreview = simulateShotPreview(state.stones, 'red', state.aimAngle, state.aimWeight, state.aimTurn, 0.94);
-    state.callout = { text: 'CRIMSON PINE TURN · OUT-TURN CURL & DRAW WEIGHT PREVIEW', kind: 'info' };
+    state.callout = { text: 'CRIMSON PINE TURN · IN-TURN · NO SWEEP VS HARD SWEEP', kind: 'info' };
     state.showMeasure = false;
     return true;
   }
@@ -204,6 +205,7 @@ export function applyShowcaseScene(sceneName, state) {
     state.showMeasure = false;
     state.callout = { text: 'GRANITE TAKE-OUT IMPACT! FLYING STONE & POST-COLLISION SEPARATION', kind: 'info' };
     state.showHouseCam = true;
+    state.stonesThrownInEnd += 1;
     return true;
   }
 

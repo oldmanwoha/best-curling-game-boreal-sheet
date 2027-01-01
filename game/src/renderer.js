@@ -501,12 +501,19 @@ export class SheetRenderer {
     }
 
     // 8. Granite impact flash, shockwave rings & ice crystal spray
-    this._drawImpactFlash(ctx, state);
+    const impactAlpha = this._impactVisualAlpha(state);
+    this._drawImpactFlash(ctx, state, impactAlpha);
     this._drawEffects(ctx, state.sweep);
 
-    // 9. Clean post-collision separation arrows (takeout showcase)
-    if (state.lastImpact) {
+    // 8b. Short directional after-image on the heavily struck stone (live heavy hits)
+    this._drawImpactGhosts(ctx, state);
+
+    // 9. Clean post-collision separation arrows (heavy live hits & takeout showcase)
+    if (state.lastImpact && impactAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = impactAlpha;
       drawImpactSeparation(ctx, state.lastImpact);
+      ctx.restore();
     }
 
     // 10. Caliper distance tags drawn cleanly above stones so they never get clipped
@@ -634,20 +641,74 @@ export class SheetRenderer {
     ctx.restore();
   }
 
-  /** Bright granite-impact flash halo at the most recent heavy collision. */
-  _drawImpactFlash(ctx, state) {
+  /**
+   * Presentation-only fade factor (0..1) for heavy-impact visuals.
+   * The live game drives it from state.impactFx.timer; the frozen ?shot= showcase
+   * carries no impactFx and keeps its persistent separation arrows at full alpha.
+   */
+  _impactVisualAlpha(state) {
+    if (!state.lastImpact) return 0;
+    if (state.impactFx === undefined) return 1;
+    if (state.impactFx === null) return 0;
+    return Math.max(0, Math.min(1, state.impactFx.timer / state.impactFx.duration));
+  }
+
+  /** Bright granite-impact flash halo + expanding local shock ring at a heavy collision. */
+  _drawImpactFlash(ctx, state, alpha = 1) {
     const imp = state.lastImpact;
-    if (!imp) return;
+    if (!imp || alpha <= 0.01) return;
     ctx.save();
-    const flash = ctx.createRadialGradient(imp.x, imp.y, 2, imp.x, imp.y, 46);
+    ctx.globalAlpha = alpha;
+    const radius = 46 + (1 - alpha) * 10;
+    const flash = ctx.createRadialGradient(imp.x, imp.y, 2, imp.x, imp.y, radius);
     flash.addColorStop(0, 'rgba(255, 251, 235, 0.9)');
     flash.addColorStop(0.35, 'rgba(253, 224, 71, 0.4)');
     flash.addColorStop(0.7, 'rgba(251, 146, 60, 0.16)');
     flash.addColorStop(1, 'rgba(251, 146, 60, 0)');
     ctx.fillStyle = flash;
     ctx.beginPath();
-    ctx.arc(imp.x, imp.y, 46, 0, Math.PI * 2);
+    ctx.arc(imp.x, imp.y, radius, 0, Math.PI * 2);
     ctx.fill();
+
+    // Local shockwave ring expanding on the same presentation timer
+    if (alpha < 1) {
+      const ringR = 14 + (1 - alpha) * 64;
+      ctx.beginPath();
+      ctx.arc(imp.x, imp.y, ringR, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(186, 230, 253, ${(alpha * 0.55).toFixed(3)})`;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /** Fading directional after-image streak behind a heavily struck stone (presentation only). */
+  _drawImpactGhosts(ctx, state) {
+    const fx = state.impactFx;
+    if (!fx || fx.timer <= 0) return;
+    const stone = state.stones.find((s) => s.id === fx.struckId && s.active);
+    if (!stone) return;
+    const speed = Math.hypot(stone.vx, stone.vy);
+    if (speed < 20) return;
+    const ux = stone.vx / speed;
+    const uy = stone.vy / speed;
+    const alpha = Math.max(0, Math.min(1, fx.timer / fx.duration));
+    const len = Math.min(74, 18 + speed * 0.11) * (0.5 + 0.5 * (fx.strength || 0.5));
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let k = 0; k < 3; k++) {
+      const back0 = SHEET.stoneRadius * 0.9 + (k * len) / 3;
+      const back1 = back0 + len / 3;
+      ctx.beginPath();
+      ctx.moveTo(stone.x - ux * back0, stone.y - uy * back0);
+      ctx.lineTo(stone.x - ux * back1, stone.y - uy * back1);
+      ctx.strokeStyle =
+        k % 2 === 0
+          ? `rgba(186, 230, 253, ${(0.55 * alpha * (1 - k * 0.28)).toFixed(3)})`
+          : `rgba(248, 250, 252, ${(0.4 * alpha * (1 - k * 0.28)).toFixed(3)})`;
+      ctx.lineWidth = 5.5 - k * 1.4;
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -689,8 +750,13 @@ export class SheetRenderer {
       ctx.stroke();
 
       if (sweepPreview.inPlay && !sweepPreview.firstImpact && !sweepMirrorsContact) {
+        // Filled endpoint dot = hard-sweep assumption track (legend contract)
         ctx.beginPath();
-        ctx.arc(sweepPreview.finalX, sweepPreview.finalY, 6.5, 0, Math.PI * 2);
+        ctx.arc(sweepPreview.finalX, sweepPreview.finalY, 4.6, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(186, 230, 253, 0.95)';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(sweepPreview.finalX, sweepPreview.finalY, 7.5, 0, Math.PI * 2);
         ctx.strokeStyle = 'rgba(125, 211, 252, 0.85)';
         ctx.lineWidth = 2;
         ctx.stroke();
@@ -727,6 +793,15 @@ export class SheetRenderer {
         ctx.setLineDash([4, 3]);
         ctx.stroke();
         ctx.setLineDash([]);
+
+        // Hollow endpoint marker reinforces the "no-sweep" legend contract
+        ctx.beginPath();
+        ctx.arc(preview.finalX, preview.finalY, 3.6, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(11, 20, 34, 0.55)';
+        ctx.fill();
+        ctx.strokeStyle = team.capFill;
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
       }
 
       // First impact: clean contact ring + post-collision separation arrows
@@ -740,6 +815,72 @@ export class SheetRenderer {
     if (tactic) {
       this._drawSkipTacticBoard(ctx, tactic, team);
     }
+
+    // 4. Dual-track legend (empty top-left ice margin: clear of stones, hog stripes, house)
+    this._drawTrackLegend(ctx, team);
+
+    ctx.restore();
+  }
+
+  /**
+   * Compact legend decoding the two preview tracks (P0-2):
+   * dashed team line + hollow endpoint = natural NO-SWEEP curl;
+   * solid ice-blue line + filled endpoint = HARD SWEEP assumption (straighter &
+   * longer — an assumption, not a guarantee). Placed in the empty top-left ice
+   * margin so it never covers stones, hog lines, or the house.
+   */
+  _drawTrackLegend(ctx, team) {
+    const x = SHEET.iceLeft + 8;
+    const y = SHEET.iceTop + 24;
+    const w = 180;
+    const h = 40;
+    ctx.save();
+    ctx.fillStyle = 'rgba(11, 20, 34, 0.72)';
+    this._roundRect(ctx, x, y, w, h, 5);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.4)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.font = '700 8.5px "Cascadia Mono", Consolas, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+
+    // Row 1 — no-sweep track: dashed sample + hollow endpoint
+    const r1 = y + 12;
+    ctx.beginPath();
+    ctx.moveTo(x + 8, r1);
+    ctx.lineTo(x + 34, r1);
+    ctx.strokeStyle =
+      team.id === 'red' ? 'rgba(220, 38, 56, 0.95)' : 'rgba(217, 146, 10, 0.95)';
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([5, 3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.arc(x + 39, r1, 2.8, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(11, 20, 34, 0.9)';
+    ctx.fill();
+    ctx.strokeStyle = team.capFill;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillText('NO SWEEP', x + 47, r1 + 0.5);
+
+    // Row 2 — hard-sweep assumption track: solid sample + filled endpoint
+    const r2 = y + 28;
+    ctx.beginPath();
+    ctx.moveTo(x + 8, r2);
+    ctx.lineTo(x + 34, r2);
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.95)';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x + 39, r2, 2.8, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.95)';
+    ctx.fill();
+    ctx.fillStyle = '#bae6fd';
+    ctx.fillText('HARD SWEEP (ASSUMPTION)', x + 47, r2 + 0.5);
 
     ctx.restore();
   }

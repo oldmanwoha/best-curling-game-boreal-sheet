@@ -18,12 +18,14 @@ Then open `http://localhost:8080`.
 
 ## Controls
 
-- **Aim**: Move/click on the sheet to place the Skip's broom target, or use `←` / `→` / `A` / `D`
+- **Aim**: Move or click on the sheet to set the aim line and preview only — clicking the ice never throws the stone; `←` / `→` / `A` / `D` also nudge the line
 - **Weight (Guard / Draw / Take-out)**: Scroll wheel, `↑` / `↓` / `W` / `S`, or drag the Weight gauge
 - **Turn (In-Turn CW / Out-Turn CCW)**: `Q` / `E`, right-click on the ice, or click the turn toggle
-- **Deliver Stone**: `Space`, `Enter`, or click **Deliver**
-- **Sweep Ice**: Hold/tap `Space` or hold/scrub left mouse button on the sheet while a stone is sliding
-- **Mute Audio**: `M` or click the speaker icon
+- **Deliver Stone**: Click **Deliver** or press `Space` / `Enter` — the chip above the button reads `AIM LOCKED → RELEASE → RELEASED` with the weight percentage and zone name as text
+- **Sweep Ice**: Hold `Space` or hold/scrub the left mouse button while a stone is sliding; the status column reads `SWEEPING / READY TO SWEEP / LOW STAMINA / OUT OF ZONE / STONE STOPPED` plus live stamina %
+- **Preview legend**: Dashed team-colour line with a hollow endpoint = natural no-sweep curl; solid ice-blue line with a filled endpoint = hard-sweep assumption (straighter and longer — an assumption, not a guarantee)
+- **Mute Audio**: `M` or the speaker button (icon + `aria-pressed`, remembered locally across reloads)
+- **Opening tip**: The one-glance intro banner is skipped with its `SKIP` button or `Esc`
 
 ## Build Entry Dossier
 
@@ -46,6 +48,17 @@ MAKEFUN_OUTPUT_DIR=out node main.ts
 - `game/src/input.js` — Unified mouse and keyboard controls
 - `game/src/showcase.js` — Deterministic live-engine demo/screenshot states
 - `game/src/main.js` — Main game loop and state coordinator
+- `test/regression.mjs` — Dependency-free regression: physics anchors, determinism, sweep/dialog/mute contracts
+
+## Verify
+
+```powershell
+# Syntax-check every game module
+Get-ChildItem game/src/*.js | ForEach-Object { node --check $_.FullName }
+
+# Dependency-free regression test (physics anchors, determinism, state contracts)
+node test/regression.mjs
+```
 
 ---
 

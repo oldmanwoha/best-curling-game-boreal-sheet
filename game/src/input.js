@@ -76,12 +76,13 @@ export class InputController {
 
       const phase = this.cb.getPhase();
       if (phase === 'aim') {
+        // P0-1: clicking the ice ONLY sets the aim line + preview — delivery is an
+        // explicit action (Deliver button / Space / Enter). Physics untouched.
         const pt = this._canvasPoint(e);
         if (pt.x > SHEET.releaseX + 25) {
           const angle = Math.atan2(pt.y - SHEET.centerY, pt.x - SHEET.releaseX);
           this.cb.setAim(Math.max(PHYSICS.minAimAngle, Math.min(PHYSICS.maxAimAngle, angle)));
         }
-        this.cb.deliver();
       } else if (phase === 'sliding') {
         this.pointerSweeping = true;
       }
@@ -158,9 +159,17 @@ export class InputController {
     this.hud.el.btnHelp.addEventListener('click', () => this.hud.toggleHelp(true));
     this.hud.el.btnCloseHelp.addEventListener('click', () => this.hud.toggleHelp(false));
     this.hud.el.btnNextEnd.addEventListener('click', () => this.cb.advanceAfterSummary());
+    this.hud.el.btnIntroSkip.addEventListener('click', () => this.hud.dismissIntro());
+    this.hud.el.btnScoreDetail.addEventListener('click', () => this.hud.toggleScoreDetail());
 
     // Keyboard controls
     window.addEventListener('keydown', (e) => {
+      // P0-4: while Help/Summary dialog owns the keyboard, skip ALL background
+      // interception (no arrow/Space preventDefault, no deliver/advance) so the
+      // focused button activates natively; Escape still closes the help dialog.
+      const modalOpen =
+        typeof this.hud.isModalOpen === 'function' && this.hud.isModalOpen();
+      if (modalOpen && e.code !== 'Escape') return;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
         e.preventDefault();
       }
@@ -174,7 +183,13 @@ export class InputController {
       else if (e.code === 'KeyE') this.cb.setTurn(1);
       else if (e.code === 'KeyM') this.cb.toggleMute();
       else if (e.code === 'KeyC') this.cb.toggleMeasure();
-      else if (e.code === 'Escape') this.hud.toggleHelp(false);
+      else if (e.code === 'Escape') {
+        if (this.hud.el.introTip && !this.hud.el.introTip.classList.contains('hidden')) {
+          this.hud.dismissIntro();
+        } else {
+          this.hud.toggleHelp(false);
+        }
+      }
       else if (e.code === 'Space' || e.code === 'Enter') {
         const phase = this.cb.getPhase();
         if (phase === 'aim') {

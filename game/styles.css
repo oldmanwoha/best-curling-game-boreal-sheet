@@ -427,7 +427,7 @@ body {
 .callout-banner {
   position: absolute;
   bottom: 16px;
-  left: 38%;
+  left: 50%;
   transform: translateX(-50%);
   padding: 5px 15px;
   border-radius: 999px;
@@ -1006,4 +1006,309 @@ body {
   font-size: 9.5px;
   font-weight: 700;
   opacity: 0.82;
+}
+
+/* ============================================================
+   P0 UX pass — delivery-state chip, intro tip, score-detail
+   collapse, sweep-status tiers, mute icon, responsive layout
+   ============================================================ */
+
+/* Delivery-state chip floating on the action button (AIM LOCKED / RELEASE / RELEASED) */
+.action-group {
+  position: relative;
+}
+
+.deliver-state-chip {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  padding: 2px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+  background: rgba(11, 20, 34, 0.92);
+  border: 1px solid rgba(148, 184, 218, 0.4);
+  color: #cfe3f5;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+
+.deliver-state-chip.aimed {
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #cceeff;
+}
+
+.deliver-state-chip.armed {
+  border-color: #fbbf24;
+  color: #1c1206;
+  background: linear-gradient(180deg, #fcd34d, #f59e0b);
+  animation: deliverChipPulse 0.45s ease-out;
+}
+
+.deliver-state-chip.released {
+  border-color: rgba(94, 234, 212, 0.6);
+  color: #042024;
+  background: linear-gradient(180deg, #5eead4, #14b8a6);
+}
+
+.deliver-state-chip.ai {
+  border-color: rgba(200, 147, 82, 0.6);
+  color: #ffe3b8;
+}
+
+@keyframes deliverChipPulse {
+  0% { transform: translateX(-50%) scale(1); }
+  40% { transform: translateX(-50%) scale(1.12); }
+  100% { transform: translateX(-50%) scale(1); }
+}
+
+.deliver-btn.deliver-pulse {
+  animation: deliverBtnPulse 0.45s ease-out;
+}
+
+@keyframes deliverBtnPulse {
+  0% { box-shadow: 0 5px 16px rgba(0, 0, 0, 0.42), 0 0 0 0 rgba(253, 224, 71, 0.7); }
+  100% { box-shadow: 0 5px 16px rgba(0, 0, 0, 0.42), 0 0 0 16px rgba(253, 224, 71, 0); }
+}
+
+/* Sweep-status tiers (P0-2): text + colour, never colour-only */
+.sweep-status-text.sweep-active {
+  color: #7dd3fc;
+  text-shadow: 0 0 8px rgba(56, 189, 248, 0.55);
+}
+
+.sweep-status-text.sweep-low {
+  color: #fca5a5;
+}
+
+.sweep-status-text.sweep-zone {
+  color: #fcd34d;
+}
+
+/* Mute button icon swap (P0-5) */
+.util-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.util-icon-btn .icon-speaker,
+.util-icon-btn .icon-speaker-muted {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.util-icon-btn .icon-speaker-muted {
+  display: none;
+}
+
+.util-icon-btn.muted .icon-speaker {
+  display: none;
+}
+
+.util-icon-btn.muted .icon-speaker-muted {
+  display: inline;
+}
+
+.util-icon-btn.muted {
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.5);
+}
+
+/* Scoreboard per-end detail collapse (P0-4) */
+.meta-toggle {
+  background: rgba(148, 184, 218, 0.12);
+  border: 1px solid rgba(148, 184, 218, 0.35);
+  color: #cfe3f5;
+  cursor: pointer;
+  font-family: var(--font-mono);
+}
+
+.meta-toggle:hover {
+  background: rgba(148, 184, 218, 0.22);
+}
+
+.club-scoreboard.ends-collapsed .sb-header-row,
+.club-scoreboard.ends-collapsed .sb-team-row {
+  grid-template-columns: 162px 76px 54px 118px;
+}
+
+.club-scoreboard.ends-collapsed .sb-ends-wrap {
+  display: none;
+}
+
+/* Opening how-to tip (P0-4) */
+.intro-tip {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 11;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 10px 7px 14px;
+  border-radius: 999px;
+  background: rgba(11, 20, 34, 0.88);
+  border: 1px solid rgba(200, 147, 82, 0.55);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(3px);
+}
+
+.intro-tip-steps {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #dcebf8;
+  white-space: nowrap;
+}
+
+.intro-step b {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  margin-right: 3px;
+  border-radius: 50%;
+  background: rgba(200, 147, 82, 0.3);
+  border: 1px solid rgba(231, 183, 120, 0.7);
+  color: #ffe3b8;
+  font-size: 9px;
+}
+
+.intro-arrow {
+  color: rgba(200, 147, 82, 0.85);
+  font-weight: 800;
+}
+
+.intro-skip-btn {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 184, 218, 0.45);
+  background: #16263c;
+  color: #dcebf8;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.intro-skip-btn:hover {
+  background: #203654;
+  border-color: rgba(231, 183, 120, 0.7);
+}
+
+/* ---------------- Responsive: narrow windows keep the sheet proportional ---------------- */
+
+@media (max-width: 1100px) {
+  .app-shell {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  .club-header {
+    grid-template-columns: 200px minmax(0, 1fr) 196px;
+    gap: 8px;
+    padding: 6px 10px;
+  }
+
+  .brand-name {
+    font-size: 15px;
+  }
+
+  .brand-sub {
+    display: none;
+  }
+
+  .control-deck {
+    grid-template-columns: 190px minmax(0, 1fr) 220px 180px;
+    gap: 8px;
+    padding: 6px 10px;
+  }
+
+  .deliver-btn {
+    height: 52px;
+    font-size: 12.5px;
+  }
+
+  .sb-team-row,
+  .sb-header-row {
+    grid-template-columns: 132px 62px minmax(0, 1fr) 46px 96px;
+  }
+
+  .team-label {
+    font-size: 10px;
+  }
+}
+
+@media (max-width: 860px) {
+  .club-header {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .utility-panel {
+    flex-direction: row;
+  }
+
+  .utility-panel .utility-row {
+    flex: 1;
+  }
+
+  /* Force-converge the main score row: per-end columns hidden on narrow windows */
+  .club-scoreboard .sb-header-row,
+  .club-scoreboard .sb-team-row {
+    grid-template-columns: 1fr 64px 48px 92px;
+  }
+
+  .club-scoreboard .sb-ends-wrap {
+    display: none;
+  }
+
+  #btn-score-detail {
+    display: none;
+  }
+
+  .control-deck {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .action-group {
+    grid-column: 1 / -1;
+  }
+
+  .deliver-btn {
+    height: 46px;
+  }
+
+  .intro-tip {
+    max-width: calc(100% - 24px);
+    overflow-x: auto;
+  }
+
+  .intro-tip-steps {
+    font-size: 9.5px;
+  }
+}
+
+@media (max-height: 620px) {
+  .app-shell {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  .deliver-btn {
+    height: 44px;
+  }
 }

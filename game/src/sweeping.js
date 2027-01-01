@@ -80,17 +80,29 @@ export function spawnCollisionEffect(sweepState, collision) {
 }
 
 /**
+ * Pure sweep-availability evaluation shared by the physics loop and the HUD.
+ * Reasons are stable contract strings for UI regression tests:
+ * 'ok' | 'no-stone' | 'stopped' | 'out-of-zone' | 'low-stamina'.
+ * Boundaries are identical to the original inline gate (speed > 12,
+ * x in [nearHogX-28, backLineX-8], stamina > 1.5).
+ */
+export function evaluateSweepAvailability(stone, sweepState) {
+  const stamina = sweepState ? sweepState.stamina : 0;
+  if (!stone || !stone.active) return { canSweep: false, reason: 'no-stone', stamina };
+  if (Math.hypot(stone.vx, stone.vy) <= 12) return { canSweep: false, reason: 'stopped', stamina };
+  if (stone.x < SHEET.nearHogX - 28 || stone.x > SHEET.backLineX - 8) {
+    return { canSweep: false, reason: 'out-of-zone', stamina };
+  }
+  if (stamina <= 1.5) return { canSweep: false, reason: 'low-stamina', stamina };
+  return { canSweep: true, reason: 'ok', stamina };
+}
+
+/**
  * Update broom oscillation, stamina, trail ribbon points, and frost spray particles.
  * Returns the sweepContext consumed by `stepPhysics`.
  */
 export function updateSweeping(sweepState, stone, wantsSweep, dt) {
-  const canSweep =
-    stone !== null &&
-    stone.active &&
-    Math.hypot(stone.vx, stone.vy) > 12 &&
-    stone.x >= SHEET.nearHogX - 28 &&
-    stone.x <= SHEET.backLineX - 8 &&
-    sweepState.stamina > 1.5;
+  const canSweep = evaluateSweepAvailability(stone, sweepState).canSweep;
 
   const isSweeping = Boolean(wantsSweep && canSweep);
   sweepState.active = isSweeping;

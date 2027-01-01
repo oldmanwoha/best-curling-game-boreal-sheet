@@ -2,6 +2,7 @@
 
 import { getWeightZone, MATCH_DEFAULTS, TEAMS } from './constants.js';
 import { evaluateHouse } from './rules.js';
+import { evaluateSweepAvailability } from './sweeping.js';
 
 const HAMMER_SVG = `
   <span class="hammer-badge" title="Last-stone advantage (Hammer)">
@@ -62,7 +63,19 @@ export class HudController {
       btnNextEnd: document.getElementById('btn-next-end'),
       helpModal: document.getElementById('help-modal'),
       btnCloseHelp: document.getElementById('btn-close-help'),
+      btnMuteLabel: document.getElementById('btn-mute-label'),
+      deliverState: document.getElementById('deliver-state-chip'),
+      introTip: document.getElementById('intro-tip'),
+      btnIntroSkip: document.getElementById('btn-intro-skip'),
+      btnScoreDetail: document.getElementById('btn-score-detail'),
+      scoreboard: document.querySelector('.club-scoreboard'),
     };
+
+    this._introDismissed = false;
+    this._summaryWasOpen = false;
+    this._helpWasOpen = false;
+    this._lastFocused = null;
+    this._bindFocusTrap();
   }
 
   /** Synchronize scoreboard, stone racks, turn indicator, weight gauge, and live status. */
@@ -83,7 +96,12 @@ export class HudController {
     this.el.btnMode.textContent = state.mode === 'ai' ? '1P vs AI' : '2P LOCAL';
     this.el.btnEnds.textContent = `${state.totalEnds} ENDS`;
     this.el.btnMeasure.classList.toggle('active', state.showMeasure);
-    this.el.btnMute.textContent = state.muted ? 'SFX OFF' : 'SFX ON';
+    // Mute button: icon swap + aria-pressed + local-memory label (P0-5)
+    this.el.btnMute.setAttribute('aria-pressed', state.muted ? 'true' : 'false');
+    this.el.btnMute.classList.toggle('muted', state.muted);
+    if (this.el.btnMuteLabel) {
+      this.el.btnMuteLabel.textContent = state.muted ? 'SFX OFF' : 'SFX ON';
+    }
 
     // Active turn highlight
     const showTurn = state.phase === 'aim' || state.phase === 'sliding';
@@ -140,15 +158,62 @@ export class HudController {
     this.el.weightReadout.textContent = `${zone.label} · ${pct}%`;
     this.el.weightReadout.style.color = zone.color;
 
-    // Sweeper stamina bar
+    // Delivery-state chip (P0-1): AIM LOCKED → RELEASE → RELEASED with explicit
+    // weight-% and Guard/Draw/Take-out text label (never colour-only).
+    const chip = this.el.deliverState;
+    if (chip) {
+      const dz = getWeightZone(state.aimWeight);
+      const dpct = Math.round(state.aimWeight * 100);
+      const flashing = Boolean(state.deliverFlash && state.deliverFlash.timer > 0);
+      if (state.phase === 'aim') {
+        if (state.isAiThinking) {
+          chip.textContent = 'AI SKIP AIMING…';
+          chip.className = 'deliver-state-chip ai';
+        } else if (flashing) {
+          chip.textContent = `RELEASE → ${dpct}% ${dz.label}`;
+          chip.className = 'deliver-state-chip armed';
+        } else {
+          chip.textContent = `AIM LOCKED · ${dpct}% ${dz.label}`;
+          chip.className = 'deliver-state-chip aimed';
+        }
+      } else if (state.phase === 'sliding') {
+        if (flashing) {
+          chip.textContent = `RELEASE → ${dpct}% ${dz.label}`;
+          chip.className = 'deliver-state-chip armed';
+        } else {
+          chip.textContent = `RELEASED · ${dpct}% ${dz.label}`;
+          chip.className = 'deliver-state-chip released';
+        }
+      } else {
+        chip.textContent = '—';
+        chip.className = 'deliver-state-chip';
+      }
+    }
+
+    // Sweeper stamina bar + explicit dual-track sweep status (P0-2):
+    // SWEEPING / READY TO SWEEP / LOW STAMINA / OUT OF ZONE / STONE STOPPED + numeric stamina
     const stamPct = Math.round(state.sweep.stamina);
     this.el.sweepBarFill.style.width = `${stamPct}%`;
+    const statusEl = this.el.sweepStatusText;
+    statusEl.classList.remove('sweep-active', 'sweep-low', 'sweep-zone');
     if (state.sweep.active) {
-      this.el.sweepStatusText.textContent = 'SWEEPING!';
+      statusEl.textContent = `SWEEPING · ${stamPct}%`;
+      statusEl.classList.add('sweep-active');
     } else if (state.phase === 'sliding') {
-      this.el.sweepStatusText.textContent = `${stamPct}% READY`;
+      const avail = evaluateSweepAvailability(state.deliveredStone, state.sweep);
+      if (avail.reason === 'ok') {
+        statusEl.textContent = `READY TO SWEEP · ${stamPct}%`;
+      } else if (avail.reason === 'low-stamina') {
+        statusEl.textContent = `LOW STAMINA · ${stamPct}%`;
+        statusEl.classList.add('sweep-low');
+      } else if (avail.reason === 'out-of-zone') {
+        statusEl.textContent = `OUT OF ZONE · ${stamPct}%`;
+        statusEl.classList.add('sweep-zone');
+      } else {
+        statusEl.textContent = `STONE STOPPED · ${stamPct}%`;
+      }
     } else {
-      this.el.sweepStatusText.textContent = 'READY';
+      statusEl.textContent = 'READY';
     }
 
     // Live house status pill
@@ -168,6 +233,15 @@ export class HudController {
     // Primary action button state
     const btn = this.el.btnPrimary;
     btn.classList.remove('mode-sweep', 'sweeping-now', 'mode-wait');
+    btn.classList.toggle(
+      'deliver-pulse',
+      Boolean(state.deliverFlash && state.deliverFlash.timer > 0),
+    );
+
+    // Opening tip retires automatically once the first stone is delivered
+    if (!this._introDismissed && this.el.introTip && state.phase !== 'aim') {
+      this.el.introTip.classList.add('hidden');
+    }
     if (state.phase === 'aim') {
       if (state.isAiThinking) {
         btn.classList.add('mode-wait');
@@ -210,10 +284,22 @@ export class HudController {
       this.el.callout.classList.add('hidden');
     }
 
-    // End Summary / Match Over modal
-    if ((state.phase === 'end_summary' || state.phase === 'match_over') && state.lastEndResult) {
+    // End Summary / Match Over modal (P0-4: focus hand-off + restore on close)
+    const summaryOpen =
+      (state.phase === 'end_summary' || state.phase === 'match_over') &&
+      Boolean(state.lastEndResult);
+    if (summaryOpen) {
       this._renderSummaryModal(state);
-      this.el.summaryModal.classList.remove('hidden');
+      if (!this._summaryWasOpen) {
+        this._summaryWasOpen = true;
+        this._rememberFocus();
+        this.el.summaryModal.classList.remove('hidden');
+        this.el.btnNextEnd.focus();
+      }
+    } else if (this._summaryWasOpen) {
+      this._summaryWasOpen = false;
+      this.el.summaryModal.classList.add('hidden');
+      this._restoreFocus();
     } else {
       this.el.summaryModal.classList.add('hidden');
     }
@@ -294,6 +380,84 @@ export class HudController {
   }
 
   toggleHelp(show) {
-    this.el.helpModal.classList.toggle('hidden', !show);
+    if (show) {
+      if (this._helpWasOpen) return;
+      this._helpWasOpen = true;
+      this._rememberFocus();
+      this.el.helpModal.classList.remove('hidden');
+      this.el.btnCloseHelp.focus();
+    } else {
+      if (!this._helpWasOpen) {
+        this.el.helpModal.classList.add('hidden');
+        return;
+      }
+      this._helpWasOpen = false;
+      this.el.helpModal.classList.add('hidden');
+      this._restoreFocus();
+    }
+  }
+
+  /** True while Help or Summary dialog owns the keyboard (input.js pauses interception). */
+  isModalOpen() {
+    return (
+      !this.el.helpModal.classList.contains('hidden') ||
+      !this.el.summaryModal.classList.contains('hidden')
+    );
+  }
+
+  /** One-click dismissal of the opening how-to tip. */
+  dismissIntro() {
+    this._introDismissed = true;
+    this.el.introTip.classList.add('hidden');
+  }
+
+  /** Collapse / expand the per-end scoreboard columns (main score row convergence). */
+  toggleScoreDetail() {
+    const collapsed = this.el.scoreboard.classList.toggle('ends-collapsed');
+    this.el.btnScoreDetail.textContent = collapsed ? 'ENDS ▸' : 'ENDS ▾';
+    this.el.btnScoreDetail.setAttribute('aria-pressed', collapsed ? 'false' : 'true');
+  }
+
+  _rememberFocus() {
+    this._lastFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }
+
+  _restoreFocus() {
+    const el = this._lastFocused;
+    this._lastFocused = null;
+    if (el && typeof el.focus === 'function' && document.contains(el)) el.focus();
+  }
+
+  /** Keep Tab focus cycling inside the visible dialog while a modal is open. */
+  _bindFocusTrap() {
+    window.addEventListener('keydown', (e) => {
+      if (e.key !== 'Tab') return;
+      const modal = !this.el.helpModal.classList.contains('hidden')
+        ? this.el.helpModal
+        : !this.el.summaryModal.classList.contains('hidden')
+          ? this.el.summaryModal
+          : null;
+      if (!modal) return;
+      const focusables = Array.from(
+        modal.querySelectorAll(
+          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((el) => !el.disabled && el.offsetParent !== null);
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+      if (!modal.contains(active)) {
+        e.preventDefault();
+        first.focus();
+      } else if (e.shiftKey && active === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    });
   }
 }

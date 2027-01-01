@@ -2,7 +2,7 @@
 // AI orchestration, rule resolution, audio updates, HUD sync, and canvas rendering.
 
 import { chooseAiShot, shouldAiSweep } from './ai.js';
-import { SoundEngine } from './audio.js';
+import { loadMutedPreference, SoundEngine } from './audio.js';
 import { MATCH_DEFAULTS, PHYSICS, TURN } from './constants.js';
 import { HudController } from './hud.js';
 import { InputController } from './input.js';
@@ -30,6 +30,8 @@ class BorealSheetGame {
     this.renderer = new SheetRenderer(this.canvas);
     this.hud = new HudController();
     this.audio = new SoundEngine();
+    // P0-5: restore the locally-remembered mute preference before the first sync
+    this.audio.setMuted(loadMutedPreference());
 
     this.state = this._createFreshMatchState('ai', MATCH_DEFAULTS.defaultEnds);
     this.frozenShowcase = false;
@@ -221,7 +223,10 @@ class BorealSheetGame {
     s.remainingStones[s.currentTeam] = Math.max(0, s.remainingStones[s.currentTeam] - 1);
     s.phase = 'sliding';
     s.isAiThinking = false;
+    // Presentation-only delivery flash: drives the AIM LOCKED → RELEASE → RELEASED chip
+    s.deliverFlash = { timer: 0.45, weight, turn };
     beginDeliverySweep(s.sweep, stone);
+    this.hud.dismissIntro();
     this.audio.playRelease();
     this.hud.sync(s);
   }
@@ -299,6 +304,15 @@ class BorealSheetGame {
       }
     }
 
+    // Presentation-layer timers (never touch physics or the shot-end condition)
+    if (s.deliverFlash && s.deliverFlash.timer > 0) {
+      s.deliverFlash.timer -= dt;
+    }
+    if (s.impactFx) {
+      s.impactFx.timer -= dt;
+      if (s.impactFx.timer <= 0) s.impactFx = null;
+    }
+
     if (s.phase === 'aim') {
       if (s.isAiThinking) {
         this.aiTimer -= dt;
@@ -329,6 +343,33 @@ class BorealSheetGame {
       for (const col of events.collisions) {
         spawnCollisionEffect(s.sweep, col);
         this.audio.playGraniteClack(col.speed);
+        // P0-3 tiered impact feedback — presentation only. Vectors come from the
+        // REAL post-collision velocities; physics, velocity vectors and the
+        // sweep.ripples shot-end condition are never modified here.
+        if (col.speed >= 140) {
+          const stoneA = s.stones.find((st) => st.id === col.stoneA);
+          const stoneB = s.stones.find((st) => st.id === col.stoneB);
+          if (stoneA && stoneB) {
+            const aMag = stoneA.vx * stoneA.vx + stoneA.vy * stoneA.vy;
+            const bMag = stoneB.vx * stoneB.vx + stoneB.vy * stoneB.vy;
+            const struck = aMag >= bMag ? stoneA : stoneB;
+            const follow = struck === stoneA ? stoneB : stoneA;
+            s.lastImpact = {
+              x: col.x,
+              y: col.y,
+              dirX: struck.vx,
+              dirY: struck.vy,
+              followX: follow.vx,
+              followY: follow.vy,
+            };
+            s.impactFx = {
+              timer: 0.9,
+              duration: 0.9,
+              struckId: struck.id,
+              strength: Math.min(1, col.speed / 360),
+            };
+          }
+        }
         if (col.speed > 260) {
           this._setCallout('GRANITE TAKE-OUT!', 'info', 1.6);
         }

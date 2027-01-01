@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Boreal Sheet — Alpine Granite Curling</title>
   <link rel="stylesheet" href="./styles.css">
+  <link rel="icon" href="data:,">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -27,6 +28,7 @@
           <span id="end-badge" class="meta-pill meta-end">END 1 / 6</span>
           <span id="stone-badge" class="meta-pill meta-stone">STONE 1 / 16</span>
           <span id="fgz-badge" class="meta-pill meta-fgz" title="First 5 stones: opponent guards in Free Guard Zone cannot be removed">FGZ ACTIVE</span>
+          <button id="btn-score-detail" class="meta-pill meta-toggle" type="button" title="Show / hide per-end score columns" aria-pressed="true">ENDS ▾</button>
         </div>
       </div>
 
@@ -76,7 +78,17 @@
         </div>
         <div class="utility-row">
           <button id="btn-new" class="util-btn util-accent" type="button">NEW MATCH</button>
-          <button id="btn-mute" class="util-btn" type="button" title="Toggle Sound (M)">SFX ON</button>
+          <button id="btn-mute" class="util-btn util-icon-btn" type="button" title="Toggle Sound (M)" aria-pressed="false">
+            <svg class="icon-speaker" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M4 9.5v5h3.4L12 18.6V5.4L7.4 9.5H4Z" fill="currentColor"/>
+              <path d="M15.5 8.8a4.4 4.4 0 0 1 0 6.4M17.8 6.5a7.6 7.6 0 0 1 0 11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/>
+            </svg>
+            <svg class="icon-speaker-muted" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M4 9.5v5h3.4L12 18.6V5.4L7.4 9.5H4Z" fill="currentColor"/>
+              <path d="M15.5 9.5l5 5m0-5l-5 5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" fill="none"/>
+            </svg>
+            <span id="btn-mute-label">SFX ON</span>
+          </button>
           <button id="btn-help" class="util-btn" type="button" title="Rules & Controls">?</button>
         </div>
       </div>
@@ -88,6 +100,20 @@
 
       <!-- Live Shot & Rule Callout Banner -->
       <div id="callout-banner" class="callout-banner hidden" role="status" aria-live="polite"></div>
+
+      <!-- Opening one-glance how-to tip (one-click skip; Esc also dismisses) -->
+      <div id="intro-tip" class="intro-tip" role="status">
+        <div class="intro-tip-steps">
+          <span class="intro-step"><b>1</b> AIM 瞄準</span>
+          <span class="intro-arrow">→</span>
+          <span class="intro-step"><b>2</b> WEIGHT · TURN 力度旋向</span>
+          <span class="intro-arrow">→</span>
+          <span class="intro-step"><b>3</b> DELIVER 投出</span>
+          <span class="intro-arrow">→</span>
+          <span class="intro-step"><b>4</b> SWEEP 刷冰</span>
+        </div>
+        <button id="btn-intro-skip" class="intro-skip-btn" type="button" title="Skip (Esc)">SKIP ✕</button>
+      </div>
 
       <!-- End Summary / Match Result Overlay -->
       <div id="summary-modal" class="summary-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="summary-title">
@@ -132,10 +158,10 @@
             <div class="help-block">
               <h3>DELIVERY &amp; AIM</h3>
               <ul>
-                <li><strong>Aim Line:</strong> Move mouse on the sheet or press <code>←</code> / <code>→</code> / <code>A</code> / <code>D</code>.</li>
+                <li><strong>Aim Line:</strong> Move mouse on the sheet or press <code>←</code> / <code>→</code> / <code>A</code> / <code>D</code> — clicking the ice only <em>aims</em>; it never throws.</li>
                 <li><strong>Spin Turn:</strong> Press <code>Q</code> / <code>E</code> or right-click to switch <em>In-Turn (CW)</em> vs <em>Out-Turn (CCW)</em>.</li>
                 <li><strong>Weight:</strong> Scroll wheel, <code>↑</code> / <code>↓</code> / <code>W</code> / <code>S</code>, or drag the Weight gauge (<em>Guard · Draw · Take-out</em>).</li>
-                <li><strong>Throw:</strong> Press <code>Space</code> / <code>Enter</code> or click <strong>Deliver</strong>.</li>
+                <li><strong>Throw:</strong> Press <code>Space</code> / <code>Enter</code> or click <strong>Deliver</strong> — the chip above the button reads <code>AIM LOCKED → RELEASE → RELEASED</code> with weight % and zone name.</li>
               </ul>
             </div>
             <div class="help-block">
@@ -211,6 +237,7 @@
 
       <!-- Primary Deliver / Sweep Action Button -->
       <div class="deck-group action-group">
+        <div id="deliver-state-chip" class="deliver-state-chip aimed" aria-live="polite">AIM LOCKED · 59% DRAW</div>
         <button id="btn-primary-action" class="deliver-btn" type="button">
           <span id="primary-action-label">DELIVER STONE</span>
           <span id="primary-action-sub" class="deliver-sub">SPACE / CLICK</span>
